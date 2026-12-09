@@ -1,0 +1,18 @@
+{
+  "version": "1.0.0",
+  "pubDate": "2026-12-08",
+  "mandatory": false,
+  "notes": "### Eqush v1.0.0 正式版发布\n- 全新 Eqush 透明底渐变 Logo 与纯净中性深黑曜石暗色主题\n- 内置 AI 运维助手（支持 DeepSeek、通义千问、智谱 GLM、Kimi、豆包、腾讯混元、硅基流动、OpenAI 及本机 Ollama）\n- 新增 33 套 Termius 风格终端配色库与精细字体/字重/行高配置\n- 全面优化 SSH 输入延迟（TCP_NODELAY + 首包零延迟刷新 + 按键突发合并）\n- 支持标签栏右键管理、SFTP 递归拖拽传输、SOCKS5 动态代理、加密全量备份与 .cast 会话录制",
+  "notesEn": "### Eqush v1.0.0 Release\n- Brand-new Eqush icon and refined neutral-obsidian dark theme\n- Built-in BYOK AI Ops Assistant (DeepSeek, Qwen, GLM, Kimi, Doubao, SiliconFlow, OpenAI & local Ollama)\n- 33 curated terminal themes with full typography & font-weight controls\n- Silky-smooth SSH input pipeline (TCP_NODELAY + leading-edge output flush + burst coalescing)\n- Tab bar context menus, recursive SFTP drag-drop, SOCKS5 proxy, encrypted vault backup & .cast recording",
+  "homepage": "https://update.qeuno.com/",
+  "platforms": {
+    "macos-aarch64": {
+      "url": "https://update.qeuno.com/releases/Eqush_1.0.0_aarch64.dmg",
+      "sha256": "e84eb2e100afc2a9ae562604954943d1c4eda9a8a285f107ec1456d2fbae4ef8"
+    },
+    "windows-x86_64": {
+      "url": "https://update.qeuno.com/releases/Eqush_1.0.0_x64-setup.exe",
+      "sha256": "c222efb97a012cb1860db3af3b74b5cfb6af4c8cad3340897def6abfd8328b71"
+    }
+  }
+}

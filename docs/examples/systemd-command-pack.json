@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "name": "systemd 服务排查",
+  "commands": [
+    {
+      "name": "查看服务状态",
+      "description": "查看服务是否运行，以及最近的状态变化。",
+      "command": "systemctl",
+      "args": ["--no-pager", "status", "--", "{{service}}"],
+      "parameters": [
+        { "name": "service", "label": "服务单元名", "defaultValue": "nginx.service" }
+      ]
+    },
+    {
+      "name": "查看服务最近日志",
+      "description": "获取该服务最后 80 条 journal 日志。",
+      "command": "journalctl",
+      "args": ["-u", "{{service}}", "-n", "80", "--no-pager"],
+      "parameters": [
+        { "name": "service", "label": "服务单元名", "defaultValue": "nginx.service" }
+      ]
+    }
+  ]
+}

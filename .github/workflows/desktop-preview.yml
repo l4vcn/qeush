@@ -1,0 +1,226 @@
+name: Desktop preview and release drafts
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: stable
+
+jobs:
+  source:
+    name: Verify source revision and versions
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
+      preview: ${{ steps.version.outputs.preview }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag points to a commit on the default branch
+        id: source
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            tagged=$(git rev-parse --verify "refs/tags/$GITHUB_REF_NAME^{commit}")
+            test "$sha" = "$tagged"
+            if ! git merge-base --is-ancestor "$sha" "refs/remotes/origin/$DEFAULT_BRANCH"; then
+              echo "The release tag must point to a commit on the default branch." >&2
+              exit 1
+            fi
+          fi
+          printf 'sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify versions
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            node .github/scripts/release-version.mjs --tag "$GITHUB_REF_NAME"
+          else
+            node .github/scripts/release-version.mjs
+          fi
+
+  bundle:
+    name: Package ${{ matrix.name }}
+    needs: source
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            rust-targets: x86_64-pc-windows-msvc
+            bundles: nsis
+            artifact: windows-x64
+          - name: macOS universal
+            runner: macos-15
+            target: universal-apple-darwin
+            rust-targets: aarch64-apple-darwin x86_64-apple-darwin
+            bundles: dmg
+            artifact: macos-universal
+          - name: Linux x64
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            rust-targets: x86_64-unknown-linux-gnu
+            bundles: deb,appimage
+            artifact: linux-x64
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/desktop-toolchain
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - name: Build and package desktop app
+        if: runner.os != 'macOS' || needs.source.outputs.preview == 'true'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+          APPIMAGE_EXTRACT_AND_RUN: ${{ runner.os == 'Linux' && '1' || '' }}
+        run: npm run tauri -- build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
+
+      - name: Compile macOS without signing credentials
+        if: runner.os == 'macOS' && needs.source.outputs.preview == 'false'
+        shell: bash
+        run: npm run tauri -- build --ci --target universal-apple-darwin --no-bundle -- --locked
+
+      - name: Sign and notarize the production macOS DMG
+        if: runner.os == 'macOS' && needs.source.outputs.preview == 'false'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "A stable macOS draft requires $name. Use a pre-release tag for ad-hoc builds." >&2
+              exit 1
+            fi
+          done
+
+          npm run tauri -- bundle --ci --target universal-apple-darwin --bundles dmg
+
+          images=(src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          test "${#images[@]}" = 1
+          test -f "${images[0]}"
+          codesign --verify --strict "${images[0]}"
+          signature=$(codesign --display --verbose=4 "${images[0]}" 2>&1)
+          grep -q '^Authority=Developer ID Application:' <<< "$signature"
+          # Tauri notarizes the app inside the DMG. Staple the distributed container too.
+          xcrun notarytool submit "${images[0]}" --wait \
+            --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID"
+          xcrun stapler staple "${images[0]}"
+          xcrun stapler validate "${images[0]}"
+
+      - name: Run Rust regression tests on this platform
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib --locked
+
+      - name: Stage installers for direct download
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          shopt -s nullglob
+          bundle=src-tauri/target/"$TARGET"/release/bundle
+          case "$RUNNER_OS" in
+            Windows) packages=("$bundle"/nsis/*-setup.exe); expected=1 ;;
+            macOS) packages=("$bundle"/dmg/*.dmg); expected=1 ;;
+            Linux) packages=("$bundle"/appimage/*.AppImage "$bundle"/deb/*.deb); expected=2 ;;
+            *) exit 1 ;;
+          esac
+          test "${#packages[@]}" = "$expected"
+          mkdir delivery
+          cp -- "${packages[@]}" delivery/
+
+      - name: Upload desktop packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: HopSlate-${{ needs.source.outputs.version }}-${{ matrix.artifact }}
+          path: delivery/
+          if-no-files-found: error
+          compression-level: 0
+
+  draft:
+    name: Create GitHub Release draft
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [source, bundle]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: HopSlate-*
+          path: delivery
+          merge-multiple: true
+      - name: Check packages and write SHA-256 checksums
+        shell: bash
+        working-directory: delivery
+        run: |
+          shopt -s nullglob
+          windows=(*-setup.exe)
+          macos=(*.dmg)
+          deb=(*.deb)
+          appimage=(*.AppImage)
+          for count in "${#windows[@]}" "${#macos[@]}" "${#deb[@]}" "${#appimage[@]}"; do
+            test "$count" = 1
+          done
+          sha256sum -- "${windows[@]}" "${macos[@]}" "${deb[@]}" "${appimage[@]}" \
+            | LC_ALL=C sort -k2 > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - name: Save draft with artifact and signature details
+        shell: bash
+        working-directory: delivery
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPECTED_SHA: ${{ needs.source.outputs.sha }}
+          PREVIEW: ${{ needs.source.outputs.preview }}
+        run: |
+          current=$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [[ "$current" != "$EXPECTED_SHA" ]]; then
+            echo "The tag changed while packages were being prepared." >&2
+            exit 1
+          fi
+
+          flags=(--draft --verify-tag --latest=false)
+          if [[ "$PREVIEW" == true ]]; then
+            flags+=(--prerelease)
+            mac_note="The macOS preview has an ad-hoc application signature."
+          else
+            mac_note="The macOS DMG has a Developer ID signature and a stapled notarization ticket."
+          fi
+          note=$(printf 'Built from commit %s.\n\n%s\n\nThe Windows installer is unsigned and uses the installed WebView2 Runtime. Linux packages target x86-64. Verify the download with SHA256SUMS.\n' "$EXPECTED_SHA" "$mac_note")
+          gh release create "$GITHUB_REF_NAME" ./*.dmg ./*-setup.exe ./*.deb ./*.AppImage SHA256SUMS \
+            "${flags[@]}" --title "HopSlate $GITHUB_REF_NAME" --notes "$note"
