@@ -74,7 +74,7 @@ function StartupRecovery({ state, retrying, onRetry }: {
     <main className="grid h-screen min-h-0 grid-rows-[auto_1fr] bg-[var(--nt-bg-app)] text-[var(--nt-text-1)]">
       <header className="flex items-center justify-between border-b border-[var(--nt-border)] bg-[var(--nt-bg-titlebar)] px-5 py-3"
         style={{ paddingLeft: IS_MAC ? 85 : undefined }}>
-        <span className="text-sm font-semibold">HopSlate</span>
+        <span className="text-sm font-semibold">Qeush</span>
         <div className="titlebar-language" role="group" aria-label={t.titleBar.language}>
           <button type="button" lang="zh" aria-pressed={locale === "zh"} onClick={() => setLocale("zh")}>中文</button>
           <button type="button" lang="en" aria-label="English" aria-pressed={locale === "en"} onClick={() => setLocale("en")}>EN</button>

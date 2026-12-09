@@ -1,6 +1,6 @@
 [package]
 name = "nexus-term"
-version = "1.0.0"
+version = "1.0.1"
 description = "Cross-platform desktop SSH and SFTP workspace"
 authors = ["HopSlate"]
 edition = "2021"

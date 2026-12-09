@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+- Added native OS folder picker when downloading remote files or folders via SFTP/FTP (dragging directly onto the local pane still drops straight into that folder).
+- Enabled drag-to-relocate on merged split-pane headers (with live directional drop preview) and added a 1-click "Undock to Standalone Tab" button without disconnecting SSH.
+- Refined global dark theme surfaces to a softer, calmer carbon-slate hierarchy with taller terminal pane headers for better long-session comfort.
+- Completed Qeush branding cleanup across all UI strings, deep links (`qeush://` with legacy `hopslate://` compatibility), and lazy-loaded the AI Ops Drawer to reduce initial bundle size below 500 KB.
+
 ## 1.0.0 · Qeush Open-Source Release
 
 - Rebranded to **Qeush** with a new transparent RGBA gradient app icon and refined neutral-obsidian dark theme unified across all dialogs and controls.

@@ -1,18 +1,18 @@
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "pubDate": "2026-12-09",
   "mandatory": false,
-  "notes": "### Qeush v1.0.0 正式开源发布\n- 全新 Qeush 透明底渐变 Logo 与纯净中性深黑曜石暗色主题\n- 内置 AI 运维助手（支持 DeepSeek、通义千问、智谱 GLM、Kimi、豆包、腾讯混元、硅基流动、OpenAI 及本机 Ollama）\n- 新增 33 套 Termius 风格终端配色库与精细字体/字重/行高配置\n- 全面优化 SSH 输入延迟（TCP_NODELAY + 首包零延迟刷新 + 按键突发合并）\n- 支持标签栏右键管理、SFTP 递归拖拽传输、SOCKS5 动态代理、加密全量备份、.cast 会话录制与自动更新",
-  "notesEn": "### Qeush v1.0.0 Open-Source Release\n- Brand-new Qeush icon and refined neutral-obsidian dark theme\n- Built-in BYOK AI Ops Assistant (DeepSeek, Qwen, GLM, Kimi, Doubao, SiliconFlow, OpenAI & local Ollama)\n- 33 curated terminal themes with full typography & font-weight controls\n- Silky-smooth SSH input pipeline (TCP_NODELAY + leading-edge output flush + burst coalescing)\n- Tab bar context menus, recursive SFTP drag-drop, SOCKS5 proxy, encrypted vault backup & .cast recording",
+  "notes": "### Qeush v1.0.1 体验升级\n- 远端文件/文件夹下载默认弹出系统目录选择器，自由指定保存位置（拖拽到左侧本机面板仍直达该目录）\n- 已合并分屏窗格支持拖动标题栏自由换位（左/右/上/下实时预览）及一键拆分为独立标签页，全程不断线\n- 全局暗色系精修为更柔和耐看的碳灰中性层级，加大终端窗格顶栏留白\n- 彻底清理所有界面旧名残留，支持 qeush:// 深链，AI 运维助手按需懒加载加速启动",
+  "notesEn": "### Qeush v1.0.1 Polish Release\n- Native OS folder picker when downloading remote files/folders via SFTP/FTP\n- Drag-to-relocate merged split panes and 1-click Undock to Standalone Tab without dropping SSH\n- Softer, calmer carbon-slate dark surfaces and taller terminal pane headers\n- Complete Qeush branding cleanup, qeush:// deep links, and lazy-loaded AI Ops Drawer",
   "homepage": "https://update.qeuno.com/",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://update.qeuno.com/releases/Qeush_1.0.0_aarch64.dmg",
-      "sha256": "01fd01223d466ca4f6b0d0496069f406a97af71d8461a4824f72a30622e48ed3"
+      "url": "https://update.qeuno.com/releases/Qeush_1.0.1_aarch64.dmg",
+      "sha256": "ec0b65ccbbb60e01257331354e01adf88c0b010aeea669ed273cb98ebbf3e315"
     },
     "windows-x86_64": {
-      "url": "https://update.qeuno.com/releases/Qeush_1.0.0_x64-setup.exe",
-      "sha256": "5f670186b3338c1103e9d728777ba75d71fd25bd9e6c5c5a83845b599c035607"
+      "url": "https://update.qeuno.com/releases/Qeush_1.0.1_x64-setup.exe",
+      "sha256": "1a52987ddb657f91301794da3953b7f22f17476dd877063f951fb13517c54531"
     }
   }
 }

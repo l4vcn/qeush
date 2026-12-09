@@ -1,5 +1,4 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { AiOpsDrawer } from "./components/AiOpsDrawer";
 import { CommandPalette } from "./components/CommandPalette";
 import { ComposeBroadcastBar } from "./components/ComposeBroadcastBar";
 import { DesktopLaunchLink, DesktopLaunchReview, useDesktopLaunches } from "./components/DesktopLaunchReview";
@@ -33,6 +32,7 @@ const QuickCommandsBar = lazy(() => import("./components/QuickCommandsBar").then
 const ProfileImport = lazy(() => import("./components/ProfileImport").then(({ ProfileImport }) => ({ default: ProfileImport })));
 const SessionTools = lazy(() => import("./components/SessionTools").then(({ SessionTools }) => ({ default: SessionTools })));
 const LinuxCommandTips = lazy(() => import("./components/LinuxCommandTips").then(({ LinuxCommandTips }) => ({ default: LinuxCommandTips })));
+const AiOpsDrawer = lazy(() => import("./components/AiOpsDrawer").then(({ AiOpsDrawer }) => ({ default: AiOpsDrawer })));
 
 export function App() {
   return <StartupGate><Workbench /></StartupGate>;
@@ -40,6 +40,7 @@ export function App() {
 
 function Workbench() {
   const { refreshSystemTheme } = useSettingsStore();
+  const aiOpen = useAiStore((state) => state.open);
   const { hosts, loading: hostsLoading, fetchHosts } = useHostStore();
   const wallpaper = useAppearanceStore((state) => state.wallpaper);
   const {
@@ -287,7 +288,7 @@ function Workbench() {
             onOpenWorkspaces={() => setWorkspacesOpen(true)}
             onOpenGuide={() => setGuideOpen(true)}
             onCopyLaunchLink={async (host) => {
-              const link = `hopslate://open?profile=${host.id}`;
+              const link = `qeush://open?profile=${host.id}`;
               try {
                 if (navigator.clipboard) {
                   await navigator.clipboard.writeText(link);
@@ -360,6 +361,7 @@ function Workbench() {
         {layoutsOpen && <SplitLayoutsPanel onClose={() => setLayoutsOpen(false)} />}
         {sessionToolView && <SessionTools initialView={sessionToolView} onClose={() => setSessionToolView(null)} />}
         {commandTipsQuery !== null && <LinuxCommandTips initialSearch={commandTipsQuery} onClose={() => setCommandTipsQuery(null)} />}
+        {aiOpen && <AiOpsDrawer />}
       </Suspense>
 
       {reviewLaunch && <DesktopLaunchReview host={launchHost} onDismiss={dismissLaunch}
@@ -368,7 +370,6 @@ function Workbench() {
 
       <KeyboardInteractivePrompt />
       <UpdateModal />
-      <AiOpsDrawer />
     </div>
   );
 }

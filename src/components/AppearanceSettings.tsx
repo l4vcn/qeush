@@ -126,7 +126,7 @@ export function AppearanceSettings({ onClose }: { onClose: () => void }) {
   const [themeQuery, setThemeQuery] = useState("");
 
   // Vault & SSH Keygen state
-  const [keyName, setKeyName] = useState("id_ed25519_hopslate");
+  const [keyName, setKeyName] = useState("id_ed25519_qeush");
   const [keyPass, setKeyPass] = useState("");
   const [keyBusy, setKeyBusy] = useState(false);
   const [generatedKey, setGeneratedKey] = useState<GeneratedKeypair | null>(null);

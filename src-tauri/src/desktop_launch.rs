@@ -55,7 +55,9 @@ impl DesktopLaunchQueue {
 }
 
 fn parse_profile_link(raw: &str) -> Option<Uuid> {
-    let value = raw.strip_prefix(LAUNCH_PREFIX)?;
+    let value = raw
+        .strip_prefix("qeush://open?profile=")
+        .or_else(|| raw.strip_prefix(LAUNCH_PREFIX))?;
     if value.len() != 36 {
         return None;
     }
