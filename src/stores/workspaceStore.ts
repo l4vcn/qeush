@@ -184,6 +184,8 @@ interface WorkspaceState extends WorkspaceFileTabs {
   ensureFileConnection: (tabId: string) => Promise<void>;
   reconnectFileConnection: (tabId: string) => Promise<void>;
   dockSshTab: (sourceTabId: string, targetTabId: string, side: DockSide, targetPaneId?: string) => boolean;
+  relocatePane: (tabId: string, sourcePaneId: string, targetPaneId: string, side: DockSide) => boolean;
+  undockPaneToTab: (tabId: string, paneId: string) => boolean;
 
   setPaneSessionId: (paneId: string, sessionId: string | null) => void;
   setActivePane: (tabId: string, paneId: string) => void;
@@ -830,6 +832,75 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
         sourceFiles,
       ],
       activeTabId: targetTabId,
+    });
+    return true;
+  },
+
+  relocatePane: (tabId, sourcePaneId, targetPaneId, side) => {
+    if (sourcePaneId === targetPaneId) return false;
+    const { tabs } = get();
+    const tab = tabs.find((item) => item.id === tabId);
+    if (!tab?.splitTree) return false;
+    const sourcePane = findPane(tab.splitTree, sourcePaneId);
+    if (!sourcePane || !findPane(tab.splitTree, targetPaneId)) return false;
+    const withoutSource = removePaneFromNode(tab.splitTree, sourcePaneId);
+    if (!withoutSource || !findPane(withoutSource, targetPaneId)) return false;
+    const direction = side === "left" || side === "right" ? "horizontal" : "vertical";
+    const before = side === "left" || side === "top";
+    const nextTree = splitNodeById(withoutSource, targetPaneId, direction, sourcePane, before);
+    set({
+      tabs: tabs.map((item) =>
+        item.id === tabId ? { ...item, splitTree: nextTree, activePaneId: sourcePaneId } : item
+      ),
+    });
+    return true;
+  },
+
+  undockPaneToTab: (tabId, paneId) => {
+    const { tabs, dockedFileTabs } = get();
+    const tab = tabs.find((item) => item.id === tabId);
+    if (!tab?.splitTree || tab.splitTree.kind === "leaf") return false;
+    const pane = findPane(tab.splitTree, paneId);
+    if (!pane) return false;
+    const remaining = removePaneFromNode(tab.splitTree, paneId);
+    if (!remaining) return false;
+
+    const newTabId = crypto.randomUUID();
+    const matchingDockedFile = dockedFileTabs.find(
+      (f) => f.ownerTabId === tabId && f.fileSshPaneId === paneId
+    );
+    const newTab: WorkspaceTab = {
+      id: newTabId,
+      title: pane.title,
+      kind: pane.protocol === "local" ? "local" : "ssh",
+      hostId: pane.hostId,
+      quickConfig: pane.quickConfig,
+      colorTag: matchingDockedFile?.colorTag ?? tab.colorTag ?? "#38bdf8",
+      viewMode: "terminal",
+      terminalOpened: true,
+      activePaneId: pane.paneId,
+      fileSshPaneId: pane.protocol === "ssh" ? pane.paneId : undefined,
+      fileConnId: matchingDockedFile?.fileConnId,
+      fileConnStatus: matchingDockedFile?.fileConnStatus ?? "idle",
+      initialRemoteDir: matchingDockedFile?.initialRemoteDir,
+      currentRemoteDir: matchingDockedFile?.currentRemoteDir,
+      splitTree: pane,
+    };
+
+    const nextActiveInOld = tab.activePaneId === paneId ? firstLeafId(remaining) : tab.activePaneId;
+    set({
+      tabs: [
+        ...tabs.map((item) =>
+          item.id === tabId
+            ? { ...item, splitTree: remaining, activePaneId: nextActiveInOld }
+            : item
+        ),
+        newTab,
+      ],
+      dockedFileTabs: matchingDockedFile
+        ? dockedFileTabs.filter((f) => f.id !== matchingDockedFile.id)
+        : dockedFileTabs,
+      activeTabId: newTabId,
     });
     return true;
   },

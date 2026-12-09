@@ -11,6 +11,8 @@ import {
   Copy,
   Download,
   Eraser,
+  ExternalLink,
+  GripVertical,
   ListFilter,
   Radio,
   RefreshCw,
@@ -39,11 +41,13 @@ import {
   useClientPreferences,
 } from "../stores/clientPreferences";
 import { useSettingsStore, useT } from "../stores/settingsStore";
+import { useTabDockingStore } from "../stores/tabDockingStore";
 import { useTerminalLogPreferences } from "../stores/terminalLogPreferences";
 import {
   collectAllTerminalPanes,
   resolveBroadcastTargetPanes,
   useWorkspaceStore,
+  type DockSide,
 } from "../stores/workspaceStore";
 import type { HostKeyChallenge, PaneSplitNode, SessionEvent, SshRouteEvent } from "../types";
 import { LiveServerMetrics } from "./LiveServerMetrics";
@@ -101,6 +105,8 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     setPaneSessionId,
     setActivePane,
     splitPane,
+    relocatePane,
+    undockPaneToTab,
     closePane,
   } = useWorkspaceStore();
 
@@ -944,6 +950,66 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     });
   }
 
+  function startPaneDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (!hasMultiplePanes || !event.isPrimary || event.button !== 0) return;
+    if ((event.target as HTMLElement).closest("button")) return;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const pointerId = event.pointerId;
+    let dragging = false;
+
+    const findDropTarget = (ev: PointerEvent) => {
+      const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-dock-pane]");
+      const targetTabId = hit?.dataset.dockTab;
+      const targetPaneId = hit?.dataset.dockPane;
+      if (!hit || targetTabId !== tabId || !targetPaneId || targetPaneId === pane.paneId) return null;
+      const rect = hit.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const x = (ev.clientX - rect.left) / rect.width;
+      const y = (ev.clientY - rect.top) / rect.height;
+      const horizontal: [DockSide, number] = x < 0.5 ? ["left", x] : ["right", 1 - x];
+      const vertical: [DockSide, number] = y < 0.5 ? ["top", y] : ["bottom", 1 - y];
+      return {
+        tabId,
+        paneId: targetPaneId,
+        side: horizontal[1] <= vertical[1] ? horizontal[0] : vertical[0],
+      };
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerup", onUp, true);
+      window.removeEventListener("pointercancel", onCancel, true);
+      if (dragging) useTabDockingStore.getState().clear();
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (!dragging) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
+        dragging = true;
+        useTabDockingStore.getState().startPane(tabId, pane.paneId);
+      }
+      ev.preventDefault();
+      useTabDockingStore.getState().preview(findDropTarget(ev));
+    };
+
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      if (dragging) {
+        const hit = findDropTarget(ev);
+        if (hit) relocatePane(tabId, pane.paneId, hit.paneId, hit.side);
+      }
+      cleanup();
+    };
+
+    const onCancel = () => cleanup();
+
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerup", onUp, true);
+    window.addEventListener("pointercancel", onCancel, true);
+  }
+
   return (
     <div
       onMouseDown={() => setActivePane(tabId, pane.paneId)}
@@ -954,13 +1020,20 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
             ? "ring-1 ring-inset ring-sky-400/40"
             : ""
       }`}
-      style={{ backgroundColor: wallpaperStrength > 0 ? "transparent" : TERMINAL_THEMES[terminalTheme].theme.background }}
+      style={{ backgroundColor: wallpaperStrength > 0 ? "transparent" : (TERMINAL_THEMES[terminalTheme] ?? TERMINAL_THEMES["tokyo-night"]).theme.background }}
     >
       <div
         data-metrics={metricsSessionId ? "" : undefined}
         className="terminal-pane-header shrink-0 select-none"
       >
-        <div className="terminal-pane-identity flex items-center gap-2 min-w-0 text-[11px]">
+        <div
+          onPointerDown={startPaneDrag}
+          title={hasMultiplePanes ? (useSettingsStore.getState().resolvedLocale === "zh" ? "拖动标题栏调整窗格位置" : "Drag header to relocate pane") : undefined}
+          className={`terminal-pane-identity flex items-center gap-2 min-w-0 text-[11px] ${hasMultiplePanes ? "cursor-grab active:cursor-grabbing touch-none" : ""}`}
+        >
+          {hasMultiplePanes && (
+            <GripVertical className="w-3 h-3 shrink-0 text-[var(--nt-text-3)] opacity-60 group-hover:opacity-100" aria-hidden="true" />
+          )}
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
               status === "connected"
@@ -1006,6 +1079,17 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         {metricsSessionId && <LiveServerMetrics sessionId={metricsSessionId} title={pane.title} />}
 
         <div className="terminal-pane-actions flex items-center gap-0.5 shrink-0">
+          {hasMultiplePanes && (
+            <button
+              type="button"
+              onClick={() => undockPaneToTab(tabId, pane.paneId)}
+              title={useSettingsStore.getState().resolvedLocale === "zh" ? "拆分为独立标签页" : "Undock to Standalone Tab"}
+              aria-label={useSettingsStore.getState().resolvedLocale === "zh" ? "拆分为独立标签页" : "Undock to Standalone Tab"}
+              className="p-1 rounded-md text-[var(--nt-text-3)] hover:text-[var(--nt-sky-text)] hover:bg-[var(--nt-bg-hover)] cursor-pointer"
+            >
+              <ExternalLink className="w-3 h-3" />
+            </button>
+          )}
           {showRouteDetails && (
             <button
               ref={routeToggleRef}

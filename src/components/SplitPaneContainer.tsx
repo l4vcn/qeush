@@ -94,12 +94,14 @@ export function WorkspaceTerminalSurface({ tabs, activeTabId, sftpSplitRatio }: 
   const t = useT().splitLayouts;
   const updateSplitRatio = useWorkspaceStore((state) => state.updateSplitRatio);
   const sourceTabId = useTabDockingStore((state) => state.sourceTabId);
+  const sourcePaneId = useTabDockingStore((state) => state.sourcePaneId);
   const dockTarget = useTabDockingStore((state) => state.target);
   const containerRef = useRef<HTMLDivElement>(null);
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   const dockingSource = tabs.find((tab) => tab.id === sourceTabId);
-  const allowPaneDrop = !!sourceTabId && sourceTabId !== activeTabId &&
+  const allowTabDrop = !!sourceTabId && !sourcePaneId && sourceTabId !== activeTabId &&
     isDockableSshTab(activeTab) && isDockableSshTab(dockingSource);
+  const allowPaneMove = !!sourcePaneId && sourceTabId === activeTabId;
 
   const { panes, dividers } = useMemo(() => {
     const panes: Array<LeafRect & { tabId: string; visible: boolean; active: boolean; multiple: boolean }> = [];
@@ -159,7 +161,9 @@ export function WorkspaceTerminalSurface({ tabs, activeTabId, sftpSplitRatio }: 
             <TerminalView tabId={pane.tabId} pane={pane.pane} isActivePane={pane.active}
               hasMultiplePanes={pane.multiple} isTabVisible={pane.visible} />
           </Suspense>
-          {pane.visible && allowPaneDrop && <TerminalDropTarget side={dockTarget?.paneId === pane.pane.paneId ? dockTarget.side : undefined} />}
+          {pane.visible && (allowTabDrop || (allowPaneMove && pane.pane.paneId !== sourcePaneId)) && (
+            <TerminalDropTarget side={dockTarget?.paneId === pane.pane.paneId ? dockTarget.side : undefined} />
+          )}
         </div>
       ))}
 

@@ -1152,8 +1152,9 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
     })();
   };
 
-  const handleDownloadPaths = (remotePaths: string[]) => {
-    if (!hasCurrentRemoteListing || !localPath || localLoading) return;
+  const handleDownloadPaths = (remotePaths: string[], targetDirOverride?: string) => {
+    const destDir = targetDirOverride || localPathRef.current;
+    if (!hasCurrentRemoteListing || !destDir || (!targetDirOverride && localLoading)) return;
     const dirMap = new Map(remoteEntries.map((e) => [e.path, e.isDir]));
     void (async () => {
       const filesOnly: string[] = [];
@@ -1162,15 +1163,35 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
       for (const p of remotePaths) {
         if (dirMap.get(p)) {
           downloadedDir = true;
-          await downloadDirectoryRecursive(p, localPathRef.current, budget);
+          await downloadDirectoryRecursive(p, destDir, budget);
         } else {
           filesOnly.push(p);
         }
       }
       if (filesOnly.length > 0) {
-        processTransferQueue("download", filesOnly, localPathRef.current);
-      } else if (downloadedDir) {
+        processTransferQueue("download", filesOnly, destDir);
+      } else if (downloadedDir && destDir === localPathRef.current) {
         await loadLocal(localPathRef.current);
+      }
+    })();
+  };
+
+  const handleDownloadWithPicker = (remotePaths: string[]) => {
+    if (!hasCurrentRemoteListing || remotePaths.length === 0) return;
+    void (async () => {
+      try {
+        const picked = await open({
+          directory: true,
+          multiple: false,
+          defaultPath: localPathRef.current || undefined,
+          title: t.files.colPerms === "权限" ? "选择下载保存位置" : "Choose Download Folder",
+        });
+        if (typeof picked === "string" && picked.trim()) {
+          handleDownloadPaths(remotePaths, picked);
+        }
+      } catch {
+        // Fallback to current local folder only if dialog fails unexpectedly
+        if (localPathRef.current) handleDownloadPaths(remotePaths, localPathRef.current);
       }
     })();
   };
@@ -1583,7 +1604,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
             if (entry.isDir) {
               void loadRemote(entry.path);
             } else {
-              handleDownloadPaths([entry.path]);
+              handleDownloadWithPicker([entry.path]);
             }
           }}
           onCreateFolder={async (name) => {
@@ -1616,7 +1637,7 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
           } : undefined}
           onRequestDelete={(items) => setPendingDelete({ side: "remote", entries: items })}
           onTransferSelected={(items) =>
-            handleDownloadPaths(items.map((i) => i.path))
+            handleDownloadWithPicker(items.map((i) => i.path))
           }
           onPickUploadFiles={() => void handlePickFilesToUpload()}
           transferControl={
