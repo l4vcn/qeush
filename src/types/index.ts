@@ -83,7 +83,23 @@ export interface SshRouteEvent {
 export type SessionEvent =
   | { type: "data"; bytes: number[] }
   | { type: "status"; state: "connecting" | "connected" | "closed" | "error"; message?: string; retryable?: boolean }
-  | SshRouteEvent;
+  | SshRouteEvent
+  | { type: "zmodemOffer"; kind: "rz" | "sz" }
+  | {
+      type: "zmodemProgress";
+      kind: "rz" | "sz";
+      fileName: string;
+      bytesTransferred: number;
+      totalBytes: number;
+      speedBytesPerSec: number;
+    }
+  | {
+      type: "zmodemDone";
+      kind: "rz" | "sz";
+      status: "completed" | "failed" | "cancelled";
+      message: string;
+      fileCount: number;
+    };
 
 export interface FileEntry {
   name: string;

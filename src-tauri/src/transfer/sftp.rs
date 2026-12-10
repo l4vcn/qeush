@@ -67,7 +67,7 @@ impl SftpDriver {
         })
         .await
         .context("Timed out starting SFTP subsystem")??;
-        sftp.set_timeout(30);
+        sftp.set_timeout(60);
 
         Ok(Self {
             _ssh_handle: handle,
@@ -270,7 +270,7 @@ impl RemoteFileOps for SftpDriver {
             .context("Failed to create staged remote file")?;
 
         let mut tracker = ProgressTracker::new(task_id, total_bytes, on_progress);
-        let mut buf = vec![0u8; 65536];
+        let mut buf = vec![0u8; 131072];
         let mut transferred: u64 = 0;
 
         let copy_res: Result<()> = async {
@@ -336,7 +336,7 @@ impl RemoteFileOps for SftpDriver {
         let (temp_local, mut local_file) = create_staged_local_file(local_path).await?;
 
         let mut tracker = ProgressTracker::new(task_id, meta.size.unwrap_or(0), on_progress);
-        let mut buf = vec![0u8; 65536];
+        let mut buf = vec![0u8; 131072];
         let mut transferred: u64 = 0;
 
         let copy_res: Result<()> = async {
@@ -354,9 +354,10 @@ impl RemoteFileOps for SftpDriver {
             }
             local_file.flush().await?;
             local_file.sync_all().await?;
+            // Allow live-growing log files (transferred >= total_bytes), only reject truncated reads.
             if let Some(total_bytes) = meta.size {
                 anyhow::ensure!(
-                    transferred == total_bytes,
+                    transferred >= total_bytes,
                     "Incomplete download: {transferred}/{total_bytes} bytes"
                 );
             }
@@ -371,7 +372,26 @@ impl RemoteFileOps for SftpDriver {
             return Err(err);
         }
 
-        if let Err(err) = tokio::fs::rename(&temp_local, local_path).await {
+        let rename_res = match tokio::fs::rename(&temp_local, local_path).await {
+            Ok(()) => Ok(()),
+            #[allow(unused_variables)]
+            Err(first_err) => {
+                #[cfg(windows)]
+                {
+                    if let Ok(mut perms) = tokio::fs::metadata(local_path).await.map(|m| m.permissions()) {
+                        perms.set_readonly(false);
+                        let _ = tokio::fs::set_permissions(local_path, perms).await;
+                    }
+                    let _ = tokio::fs::remove_file(local_path).await;
+                    tokio::fs::rename(&temp_local, local_path).await
+                }
+                #[cfg(not(windows))]
+                {
+                    Err(first_err)
+                }
+            }
+        };
+        if let Err(err) = rename_res {
             let _ = tokio::fs::remove_file(&temp_local).await;
             return Err(err).context("Failed to finalize downloaded file");
         }

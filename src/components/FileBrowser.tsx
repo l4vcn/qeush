@@ -1025,12 +1025,16 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
     });
   };
 
-  const processTransferQueue = (
+  const processTransferQueue = async (
     direction: "upload" | "download",
     paths: string[],
-    targetDir: string
+    targetDir: string,
+    batchPolicy?: "overwriteAll" | "skipAll"
   ) => {
-    const destEntries = direction === "upload" ? remoteEntries : localEntries;
+    let destEntries = direction === "upload" ? remoteEntries : localEntries;
+    if (direction === "download" && targetDir !== localPathRef.current) {
+      destEntries = await api.listLocalDir(targetDir).catch(() => []);
+    }
     const entriesByName = new Map(destEntries.map((entry) => [destinationName(direction, entry.name), entry]));
 
     for (let i = 0; i < paths.length; i += 1) {
@@ -1052,12 +1056,20 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
       const existing = entriesByName.get(destinationName(direction, fileName));
 
       if (existing || isReserved) {
+        const canOverwrite = Boolean(existing && !existing.isDir && !isReserved);
+        if (batchPolicy === "overwriteAll" && canOverwrite) {
+          enqueueSingleTransfer(direction, src, targetDir, fileName);
+          continue;
+        }
+        if (batchPolicy === "skipAll") {
+          continue;
+        }
         setPendingCollision({
           direction,
           sourcePath: src,
           targetDir,
           fileName,
-          canOverwrite: Boolean(existing && !existing.isDir && !isReserved),
+          canOverwrite,
           remainingPaths: paths.slice(i + 1),
         });
         return;
@@ -1262,13 +1274,13 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
     }
   };
 
-  const handleResolveCollision = (action: "overwrite" | "keepBoth" | "cancel") => {
+  const handleResolveCollision = (action: "overwrite" | "overwriteAll" | "keepBoth" | "skipAll" | "cancel") => {
     if (!pendingCollision) return;
     const { direction, sourcePath, targetDir, fileName, canOverwrite, remainingPaths } =
       pendingCollision;
     setPendingCollision(null);
 
-    if (action === "overwrite" && canOverwrite) {
+    if ((action === "overwrite" || action === "overwriteAll") && canOverwrite) {
       enqueueSingleTransfer(direction, sourcePath, targetDir, fileName);
     } else if (action === "keepBoth") {
       const destEntries = direction === "upload" ? remoteEntries : localEntries;
@@ -1277,7 +1289,13 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
     }
 
     if (remainingPaths.length > 0) {
-      processTransferQueue(direction, remainingPaths, targetDir);
+      const policy =
+        action === "overwriteAll"
+          ? "overwriteAll"
+          : action === "skipAll"
+            ? "skipAll"
+            : undefined;
+      void processTransferQueue(direction, remainingPaths, targetDir, policy);
     }
   };
 
@@ -1702,6 +1720,16 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
               >
                 {t.files.cancel}
               </button>
+              {pendingCollision.remainingPaths.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleResolveCollision("skipAll")}
+                  style={{ color: "var(--nt-text-2)" }}
+                  className="h-8 px-2.5 rounded-xl text-xs hover:bg-[var(--nt-bg-hover)] cursor-pointer"
+                >
+                  {t.files.colPerms === "权限" ? "全部跳过" : "Skip All"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleResolveCollision("keepBoth")}
@@ -1715,13 +1743,24 @@ export const FileBrowser: React.FC<FileBrowserProps> = ({ tab, compact = false, 
                 {t.files.collisionKeepBoth}
               </button>
               {pendingCollision.canOverwrite && (
-                <button
-                  type="button"
-                  onClick={() => handleResolveCollision("overwrite")}
-                  className="h-8 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-semibold cursor-pointer"
-                >
-                  {t.files.collisionOverwrite}
-                </button>
+                <>
+                  {pendingCollision.remainingPaths.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleResolveCollision("overwriteAll")}
+                      className="h-8 px-3 rounded-xl border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 text-xs font-semibold cursor-pointer"
+                    >
+                      {t.files.colPerms === "权限" ? "全部覆盖" : "Overwrite All"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleResolveCollision("overwrite")}
+                    className="h-8 px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {t.files.collisionOverwrite}
+                  </button>
+                </>
               )}
             </div>
           </div>

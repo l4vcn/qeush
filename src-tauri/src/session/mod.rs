@@ -3,6 +3,7 @@ pub mod local_pty;
 pub mod manager;
 pub mod ssh_client;
 pub mod tmux;
+pub mod zmodem;
 
 use crate::models::SessionEvent;
 use std::sync::Arc;
@@ -14,6 +15,9 @@ use tokio::time::Instant;
 pub enum SessionControl {
     Input(Vec<u8>),
     Resize { cols: u32, rows: u32 },
+    ZmodemSend(Vec<String>),
+    ZmodemReceive(String),
+    ZmodemCancel,
 }
 
 pub struct SessionHandle {
@@ -99,6 +103,14 @@ impl SessionOutput {
 
     pub fn transport_error(&self, message: String, retryable: bool) {
         self.send_status("error", message, retryable.then_some(true));
+    }
+
+    pub fn emit(&self, event: SessionEvent) {
+        let _ = self.channel.send(event);
+    }
+
+    pub fn channel_clone(&self) -> Channel<SessionEvent> {
+        self.channel.clone()
     }
 
     fn send_status(&self, state: &str, message: String, retryable: Option<bool>) {

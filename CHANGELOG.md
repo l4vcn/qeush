@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2
+
+- Added native Rust **ZMODEM (`rz` / `sz`)** support directly in the SSH byte stream (zero local `lrzsz` dependency, CRC-16/CRC-32 verification, ZDLE escaping, safe remote filename sanitization, native file/folder picker dialogs, floating terminal transfer progress bar, and clean `Ctrl+C`/cancel recovery).
+- Added per-connection transfer concurrency limiting (3 concurrent transfers per SSH/FTP connection) to prevent `sshd`/`sftp-server` overload during recursive folder uploads and downloads.
+- Fixed SFTP download reliability for actively growing server logs (e.g., `access.log`), increased SFTP buffer size to 128 KB with a 60s timeout, and hardened Windows atomic rename on read-only targets.
+- Fixed SFTP/FTP custom download directory collision checking to inspect the actual chosen destination folder, added "Overwrite All" / "Skip All" batch actions, and added a 1-click Retry button for failed or cancelled transfers.
+
 ## 1.0.1
 
 - Added native OS folder picker when downloading remote files or folders via SFTP/FTP (dragging directly onto the local pane still drops straight into that folder).

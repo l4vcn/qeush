@@ -95,6 +95,11 @@ pub fn spawn_local_pty(
                         Some(SessionControl::Resize { cols, rows }) => {
                             let _ = master.resize(pty_size(cols, rows));
                         }
+                        Some(
+                            SessionControl::ZmodemSend(_)
+                            | SessionControl::ZmodemReceive(_)
+                            | SessionControl::ZmodemCancel,
+                        ) => {}
                         None => break None,
                     }
                 }

@@ -1773,6 +1773,7 @@ async fn start_remote_terminal(
     let handle_clone = ssh.handle.clone();
     let disconnect_note = ssh.disconnect_note.clone();
     let (mut reader, writer) = channel.split();
+    let writer = Arc::new(writer);
 
     enum TerminalEnd {
         LocalClose,
@@ -1781,42 +1782,221 @@ async fn start_remote_terminal(
         WriteFailed(anyhow::Error),
     }
 
+    enum ZmodemState {
+        Idle,
+        AwaitingUser {
+            kind: super::zmodem::ZmodemKind,
+            buffered: Vec<Vec<u8>>,
+        },
+        Active {
+            tx: Option<mpsc::Sender<Vec<u8>>>,
+            cancel: Arc<std::sync::atomic::AtomicBool>,
+        },
+    }
+
     let worker = tauri::async_runtime::spawn(async move {
         let mut exit_note: Option<String> = None;
         let mut tmux_failure = None;
         let mut eof_deadline = None;
+        let mut detector = super::zmodem::ZmodemDetector::default();
+        let mut zmodem_state = ZmodemState::Idle;
+        let mut zmodem_task: Option<tauri::async_runtime::JoinHandle<()>> = None;
 
         let end = {
-            let write_controls = async {
-                while let Some(ctrl) = control_rx.recv().await {
-                    match ctrl {
-                        SessionControl::Input(data) => {
-                            writer.data_bytes(data).await.context("Write failed")?;
-                        }
-                        SessionControl::Resize { cols, rows } => {
-                            let _ = writer.window_change(cols.max(1), rows.max(1), 0, 0).await;
-                        }
-                    }
-                }
-                Ok::<(), anyhow::Error>(())
-            };
-            tokio::pin!(write_controls);
             let mut writing_active = true;
 
             loop {
                 tokio::select! {
                     _ = &mut shutdown_rx => break TerminalEnd::LocalClose,
-                    result = &mut write_controls, if writing_active => {
-                        match result {
-                            Ok(()) => break TerminalEnd::LocalClose,
-                            // Drain queued exit messages before classifying a transport failure.
-                            Err(_) if handle_clone.is_closed() => writing_active = false,
-                            Err(error) => break TerminalEnd::WriteFailed(error),
+                    _ = async {
+                        match zmodem_task.as_mut() {
+                            Some(handle) => {
+                                let _ = handle.await;
+                            }
+                            None => std::future::pending::<()>().await,
+                        }
+                    } => {
+                        zmodem_task = None;
+                        zmodem_state = ZmodemState::Idle;
+                        detector.reset();
+                    }
+                    ctrl = control_rx.recv(), if writing_active => {
+                        match ctrl {
+                            Some(SessionControl::Input(data)) => {
+                                match &mut zmodem_state {
+                                    ZmodemState::Idle => {
+                                        if let Err(error) = writer.data_bytes(data).await.context("Write failed") {
+                                            if handle_clone.is_closed() {
+                                                writing_active = false;
+                                            } else {
+                                                break TerminalEnd::WriteFailed(error);
+                                            }
+                                        }
+                                    }
+                                    ZmodemState::AwaitingUser { kind, .. } => {
+                                        if data.contains(&0x03) {
+                                            let kind = *kind;
+                                            let _ = writer.data_bytes(super::zmodem::ZMODEM_ABORT_SEQ.to_vec()).await;
+                                            output.emit(SessionEvent::ZmodemDone {
+                                                kind: kind.as_str().to_string(),
+                                                status: "cancelled".to_string(),
+                                                message: format!("已取消 {} 传输", kind.as_str()),
+                                                file_count: 0,
+                                            });
+                                            zmodem_state = ZmodemState::Idle;
+                                            detector.reset();
+                                        }
+                                    }
+                                    ZmodemState::Active { tx, cancel } => {
+                                        if data.contains(&0x03) {
+                                            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                                            let _ = tx.take();
+                                        }
+                                    }
+                                }
+                            }
+                            Some(SessionControl::Resize { cols, rows }) => {
+                                let _ = writer.window_change(cols.max(1), rows.max(1), 0, 0).await;
+                            }
+                            Some(SessionControl::ZmodemSend(paths)) => {
+                                if let ZmodemState::AwaitingUser {
+                                    kind: super::zmodem::ZmodemKind::Rz,
+                                    buffered,
+                                } = std::mem::replace(&mut zmodem_state, ZmodemState::Idle)
+                                {
+                                    if paths.is_empty() {
+                                        let _ = writer.data_bytes(super::zmodem::ZMODEM_ABORT_SEQ.to_vec()).await;
+                                        output.emit(SessionEvent::ZmodemDone {
+                                            kind: "rz".to_string(),
+                                            status: "cancelled".to_string(),
+                                            message: "已取消 rz 上传".to_string(),
+                                            file_count: 0,
+                                        });
+                                        detector.reset();
+                                    } else {
+                                        let (ztx, zrx) = mpsc::channel::<Vec<u8>>(128);
+                                        for chunk in buffered {
+                                            let _ = ztx.try_send(chunk);
+                                        }
+                                        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                                        let task_writer = writer.clone();
+                                        let task_cancel = cancel.clone();
+                                        let task_events = output.channel_clone();
+                                        zmodem_task = Some(tauri::async_runtime::spawn(async move {
+                                            super::zmodem::run_zmodem_send(
+                                                paths,
+                                                task_writer,
+                                                zrx,
+                                                task_cancel,
+                                                task_events,
+                                            )
+                                            .await;
+                                        }));
+                                        zmodem_state = ZmodemState::Active {
+                                            tx: Some(ztx),
+                                            cancel,
+                                        };
+                                    }
+                                }
+                            }
+                            Some(SessionControl::ZmodemReceive(save_dir)) => {
+                                if let ZmodemState::AwaitingUser {
+                                    kind: super::zmodem::ZmodemKind::Sz,
+                                    buffered,
+                                } = std::mem::replace(&mut zmodem_state, ZmodemState::Idle)
+                                {
+                                    if save_dir.trim().is_empty() {
+                                        let _ = writer.data_bytes(super::zmodem::ZMODEM_ABORT_SEQ.to_vec()).await;
+                                        output.emit(SessionEvent::ZmodemDone {
+                                            kind: "sz".to_string(),
+                                            status: "cancelled".to_string(),
+                                            message: "已取消 sz 下载".to_string(),
+                                            file_count: 0,
+                                        });
+                                        detector.reset();
+                                    } else {
+                                        let (ztx, zrx) = mpsc::channel::<Vec<u8>>(128);
+                                        for chunk in buffered {
+                                            let _ = ztx.try_send(chunk);
+                                        }
+                                        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                                        let task_writer = writer.clone();
+                                        let task_cancel = cancel.clone();
+                                        let task_events = output.channel_clone();
+                                        zmodem_task = Some(tauri::async_runtime::spawn(async move {
+                                            super::zmodem::run_zmodem_receive(
+                                                save_dir,
+                                                task_writer,
+                                                zrx,
+                                                task_cancel,
+                                                task_events,
+                                            )
+                                            .await;
+                                        }));
+                                        zmodem_state = ZmodemState::Active {
+                                            tx: Some(ztx),
+                                            cancel,
+                                        };
+                                    }
+                                }
+                            }
+                            Some(SessionControl::ZmodemCancel) => {
+                                match &mut zmodem_state {
+                                    ZmodemState::Idle => {}
+                                    ZmodemState::AwaitingUser { kind, .. } => {
+                                        let kind = *kind;
+                                        let _ = writer.data_bytes(super::zmodem::ZMODEM_ABORT_SEQ.to_vec()).await;
+                                        output.emit(SessionEvent::ZmodemDone {
+                                            kind: kind.as_str().to_string(),
+                                            status: "cancelled".to_string(),
+                                            message: format!("已取消 {} 传输", kind.as_str()),
+                                            file_count: 0,
+                                        });
+                                        zmodem_state = ZmodemState::Idle;
+                                        detector.reset();
+                                    }
+                                    ZmodemState::Active { tx, cancel } => {
+                                        cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                                        let _ = tx.take();
+                                    }
+                                }
+                            }
+                            None => break TerminalEnd::LocalClose,
                         }
                     }
                     msg = reader.wait() => {
                         match msg {
-                            Some(ChannelMsg::Data { data }) | Some(ChannelMsg::ExtendedData { data, .. }) => {
+                            Some(ChannelMsg::Data { data }) => {
+                                match &mut zmodem_state {
+                                    ZmodemState::Idle => {
+                                        let (prefix, trigger) = detector.scan(&data);
+                                        if !prefix.is_empty() {
+                                            output.push(&prefix);
+                                        }
+                                        if let Some((kind, trigger_bytes)) = trigger {
+                                            output.flush();
+                                            zmodem_state = ZmodemState::AwaitingUser {
+                                                kind,
+                                                buffered: vec![trigger_bytes],
+                                            };
+                                            output.emit(SessionEvent::ZmodemOffer {
+                                                kind: kind.as_str().to_string(),
+                                            });
+                                        }
+                                    }
+                                    ZmodemState::AwaitingUser { buffered, .. } => {
+                                        if buffered.len() < 32 {
+                                            buffered.push(data.to_vec());
+                                        }
+                                    }
+                                    ZmodemState::Active { tx, .. } => {
+                                        if let Some(sender) = tx.as_ref() {
+                                            let _ = sender.send(data.to_vec()).await;
+                                        }
+                                    }
+                                }
+                            }
+                            Some(ChannelMsg::ExtendedData { data, .. }) => {
                                 output.push(&data);
                             }
                             Some(ChannelMsg::ExitStatus { exit_status }) => {
@@ -1860,6 +2040,14 @@ async fn start_remote_terminal(
                 }
             }
         };
+
+        if let ZmodemState::Active { tx, cancel } = &mut zmodem_state {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            let _ = tx.take();
+        }
+        if let Some(task) = zmodem_task.take() {
+            let _ = tokio::time::timeout(Duration::from_millis(500), task).await;
+        }
 
         drop(control_rx);
         output.flush();

@@ -74,6 +74,15 @@ export const api = {
   resizeSession: (sessionId: string, cols: number, rows: number) =>
     invoke<void>("resize_session", { sessionId, cols, rows }),
 
+  zmodemSendFiles: (sessionId: string, paths: string[]) =>
+    invoke<void>("zmodem_send_files", { sessionId, paths }),
+
+  zmodemReceiveDir: (sessionId: string, saveDir: string) =>
+    invoke<void>("zmodem_receive_dir", { sessionId, saveDir }),
+
+  zmodemCancel: (sessionId: string) =>
+    invoke<void>("zmodem_cancel", { sessionId }),
+
   closeSession: (sessionId: string) => invoke<void>("close_session", { sessionId }),
 
   connectRemoteFiles: (params: {

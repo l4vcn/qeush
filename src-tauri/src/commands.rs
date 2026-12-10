@@ -247,6 +247,44 @@ pub async fn broadcast_write_sessions(
 }
 
 #[tauri::command]
+pub async fn zmodem_send_files(
+    state: State<'_, AppState>,
+    session_id: String,
+    paths: Vec<String>,
+) -> Result<(), String> {
+    state
+        .session_manager
+        .zmodem_send_files(&session_id, paths)
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn zmodem_receive_dir(
+    state: State<'_, AppState>,
+    session_id: String,
+    save_dir: String,
+) -> Result<(), String> {
+    state
+        .session_manager
+        .zmodem_receive_dir(&session_id, save_dir)
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
+pub async fn zmodem_cancel(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<(), String> {
+    state
+        .session_manager
+        .zmodem_cancel(&session_id)
+        .await
+        .map_err(err_str)
+}
+
+#[tauri::command]
 pub async fn resize_session(
     state: State<'_, AppState>,
     session_id: String,

@@ -17,11 +17,14 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::ipc::Channel;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 use uuid::Uuid;
+
+const MAX_CONCURRENT_TRANSFERS_PER_CONN: usize = 3;
 
 pub struct FileManager {
     connections: DashMap<String, Arc<Box<dyn RemoteFileOps>>>,
+    semaphores: DashMap<String, Arc<Semaphore>>,
     cancellations: Arc<DashMap<String, Arc<AtomicBool>>>,
     text_save: Mutex<()>,
 }
@@ -30,6 +33,7 @@ impl FileManager {
     pub fn new() -> Self {
         Self {
             connections: DashMap::new(),
+            semaphores: DashMap::new(),
             cancellations: Arc::new(DashMap::new()),
             text_save: Mutex::new(()),
         }
@@ -66,6 +70,7 @@ impl FileManager {
 
     pub fn disconnect(&self, conn_id: &str) {
         self.connections.remove(conn_id);
+        self.semaphores.remove(conn_id);
     }
 
     fn get_conn(&self, conn_id: &str) -> Result<Arc<Box<dyn RemoteFileOps>>> {
@@ -131,6 +136,11 @@ impl FileManager {
         on_progress: Channel<TransferProgressEvent>,
     ) -> Result<()> {
         let conn = self.get_conn(conn_id)?;
+        let sem = self
+            .semaphores
+            .entry(conn_id.to_string())
+            .or_insert_with(|| Arc::new(Semaphore::new(MAX_CONCURRENT_TRANSFERS_PER_CONN)))
+            .clone();
         let cancel = Arc::new(AtomicBool::new(false));
         match self.cancellations.entry(task_id.clone()) {
             Entry::Vacant(entry) => entry.insert(cancel.clone()),
@@ -141,6 +151,34 @@ impl FileManager {
         let tid = task_id.clone();
 
         tauri::async_runtime::spawn(async move {
+            let permit = loop {
+                if cancel.load(Ordering::Relaxed) {
+                    cancellations.remove(&tid);
+                    let _ = on_progress.send(TransferProgressEvent {
+                        task_id: tid,
+                        bytes_transferred: 0,
+                        total_bytes: 0,
+                        speed_bytes_per_sec: 0,
+                        status: TransferStatus::Cancelled,
+                        error: Some("Transfer cancelled".to_string()),
+                    });
+                    return;
+                }
+                match tokio::time::timeout(
+                    std::time::Duration::from_millis(150),
+                    sem.clone().acquire_owned(),
+                )
+                .await
+                {
+                    Ok(Ok(p)) => break p,
+                    Ok(Err(_)) => {
+                        cancellations.remove(&tid);
+                        return;
+                    }
+                    Err(_) => continue,
+                }
+            };
+
             let res = match direction {
                 TransferDirection::Upload => {
                     conn.upload(
@@ -164,6 +202,7 @@ impl FileManager {
                 }
             };
 
+            drop(permit);
             cancellations.remove(&tid);
 
             if let Err(err) = res {

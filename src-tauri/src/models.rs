@@ -190,6 +190,27 @@ pub enum SessionEvent {
         hop: usize,
         total: usize,
     },
+    ZmodemOffer {
+        kind: String,
+    },
+    ZmodemProgress {
+        kind: String,
+        #[serde(rename = "fileName")]
+        file_name: String,
+        #[serde(rename = "bytesTransferred")]
+        bytes_transferred: u64,
+        #[serde(rename = "totalBytes")]
+        total_bytes: u64,
+        #[serde(rename = "speedBytesPerSec")]
+        speed_bytes_per_sec: u64,
+    },
+    ZmodemDone {
+        kind: String,
+        status: String,
+        message: String,
+        #[serde(rename = "fileCount")]
+        file_count: usize,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Serialize)]

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, ArrowDownToLine, ArrowUpDown, Check, Upload, X } from "lucide-react";
+import { AlertCircle, ArrowDownToLine, ArrowUpDown, Check, RefreshCw, Upload, X } from "lucide-react";
 import { formatBytes } from "../lib/ipc";
 import { useT } from "../stores/settingsStore";
 import { isTransferActive, useTransferStore } from "../stores/transferStore";
@@ -23,6 +23,7 @@ function percent(task: TransferTask): number | undefined {
 function TransferRow({ task }: { task: TransferTask }) {
   const t = useT().transfers;
   const cancelTask = useTransferStore((state) => state.cancelTask);
+  const enqueueTransfer = useTransferStore((state) => state.enqueueTransfer);
   const active = isTransferActive(task.status);
   const progress = percent(task);
   const Direction = task.direction === "upload" ? Upload : ArrowDownToLine;
@@ -60,8 +61,27 @@ function TransferRow({ task }: { task: TransferTask }) {
       {active && (
         <button type="button" title={t.cancelTransfer} aria-label={`${t.cancelTransfer} · ${task.fileName}`}
           onClick={() => void cancelTask(task.id)} disabled={task.status === "cancelling"}
-          className="grid size-6 shrink-0 place-items-center rounded-md text-[var(--nt-text-3)] hover:bg-[var(--nt-rose-bg)] hover:text-[var(--nt-rose-text)] disabled:opacity-45">
+          className="grid size-6 shrink-0 place-items-center rounded-md text-[var(--nt-text-3)] hover:bg-[var(--nt-rose-bg)] hover:text-[var(--nt-rose-text)] disabled:opacity-45 cursor-pointer">
           <X size={13} aria-hidden="true" />
+        </button>
+      )}
+      {(task.status === "failed" || task.status === "cancelled") && (
+        <button
+          type="button"
+          title={t.upload === "上传" ? "重试传输" : "Retry Transfer"}
+          aria-label={`Retry ${task.fileName}`}
+          onClick={() =>
+            void enqueueTransfer({
+              connId: task.connId,
+              tabId: task.tabId,
+              direction: task.direction,
+              localPath: task.localPath,
+              remotePath: task.remotePath,
+            })
+          }
+          className="grid size-6 shrink-0 place-items-center rounded-md text-[var(--nt-text-3)] hover:bg-[var(--nt-sky-bg)] hover:text-[var(--nt-sky-text)] cursor-pointer"
+        >
+          <RefreshCw size={12} aria-hidden="true" />
         </button>
       )}
     </li>

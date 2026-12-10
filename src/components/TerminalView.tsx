@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Channel } from "@tauri-apps/api/core";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
@@ -22,10 +23,11 @@ import {
   ShieldAlert,
   ShieldCheck,
   TextSelect,
+  Upload,
   X,
 } from "lucide-react";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
-import { api, parseHostKeyChallenge } from "../lib/ipc";
+import { api, formatBytes, parseHostKeyChallenge } from "../lib/ipc";
 import { SHORTCUTS } from "../lib/platform";
 import {
   registerQuickCommandSender,
@@ -141,6 +143,18 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   const [routeEvents, setRouteEvents] = useState<SshRouteEvent[]>([]);
   const [pasteReview, setPasteReview] = useState<{ text: string; sessionId: string }>();
   const [termMenu, setTermMenu] = useState<{ x: number; y: number; items: ContextMenuItem[] } | null>(null);
+  const [zmodemState, setZmodemState] = useState<{
+    kind: "rz" | "sz";
+    phase: "selecting" | "transferring" | "done";
+    fileName: string;
+    bytesTransferred: number;
+    totalBytes: number;
+    speedBytesPerSec: number;
+    status?: "completed" | "failed" | "cancelled";
+    message?: string;
+  } | null>(null);
+  const zmodemDismissTimerRef = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(zmodemDismissTimerRef.current), []);
   const [recording, setRecording] = useState(false);
   const recordingRef = useRef<{ active: boolean; startedAt: number; decoder: TextDecoder; events: Array<[number, "o", string]> }>({
     active: false,
@@ -405,6 +419,81 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         } else if (ev.state === "connecting") {
           setStatus("connecting");
           setStatusMsg(ev.message || t.terminal.connecting);
+        }
+      } else if (ev.type === "zmodemOffer") {
+        window.clearTimeout(zmodemDismissTimerRef.current);
+        const kind = ev.kind;
+        setZmodemState({
+          kind,
+          phase: "selecting",
+          fileName: kind === "rz" ? "选择要上传的文件..." : "选择文件保存目录...",
+          bytesTransferred: 0,
+          totalBytes: 0,
+          speedBytesPerSec: 0,
+        });
+        void (async () => {
+          const sid = sessionIdRef.current;
+          if (!sid) return;
+          try {
+            if (kind === "rz") {
+              const selected = await openDialog({
+                multiple: true,
+                directory: false,
+                title: "选择通过 rz 上传的文件",
+              });
+              const paths = Array.isArray(selected)
+                ? selected.filter((p): p is string => typeof p === "string" && p.length > 0)
+                : [];
+              if (paths.length > 0) {
+                await api.zmodemSendFiles(sid, paths);
+              } else {
+                await api.zmodemCancel(sid);
+              }
+            } else {
+              const selected = await openDialog({
+                multiple: false,
+                directory: true,
+                title: "选择 sz 文件保存目录",
+              });
+              if (typeof selected === "string" && selected.length > 0) {
+                await api.zmodemReceiveDir(sid, selected);
+              } else {
+                await api.zmodemCancel(sid);
+              }
+            }
+          } catch {
+            if (sessionIdRef.current === sid) {
+              void api.zmodemCancel(sid).catch(() => {});
+            }
+          }
+        })();
+      } else if (ev.type === "zmodemProgress") {
+        window.clearTimeout(zmodemDismissTimerRef.current);
+        setZmodemState({
+          kind: ev.kind,
+          phase: "transferring",
+          fileName: ev.fileName,
+          bytesTransferred: ev.bytesTransferred,
+          totalBytes: ev.totalBytes,
+          speedBytesPerSec: ev.speedBytesPerSec,
+        });
+      } else if (ev.type === "zmodemDone") {
+        window.clearTimeout(zmodemDismissTimerRef.current);
+        setZmodemState((prev) => ({
+          kind: ev.kind,
+          phase: "done",
+          fileName: prev?.fileName ?? "",
+          bytesTransferred: prev?.bytesTransferred ?? 0,
+          totalBytes: prev?.totalBytes ?? 0,
+          speedBytesPerSec: 0,
+          status: ev.status,
+          message: ev.message,
+        }));
+        zmodemDismissTimerRef.current = window.setTimeout(() => {
+          setZmodemState(null);
+        }, 3800);
+        if (isTabVisibleRef.current && isActivePaneRef.current) {
+          focusTerminal();
         }
       }
     };
@@ -1473,6 +1562,73 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
           style={{ padding: PADDING_PX_MAP[terminalPadding] }}
           className="w-full h-full overflow-hidden box-border"
         />
+        {zmodemState && (
+          <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[min(420px,calc(100%-24px))] rounded-xl border border-[var(--nt-border-strong)] bg-[var(--nt-bg-modal)]/95 backdrop-blur-md shadow-2xl px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                {zmodemState.kind === "rz" ? (
+                  <Upload className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                )}
+                <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--nt-bg-subtle)] text-[var(--nt-text-2)] shrink-0">
+                  {zmodemState.kind}
+                </span>
+                <span className="truncate font-medium text-[var(--nt-text-1)]" title={zmodemState.message || zmodemState.fileName}>
+                  {zmodemState.phase === "done" ? zmodemState.message : zmodemState.fileName}
+                </span>
+              </div>
+              {zmodemState.phase === "done" ? (
+                <button
+                  type="button"
+                  onClick={() => setZmodemState(null)}
+                  className="p-1 rounded hover:bg-[var(--nt-bg-hover)] text-[var(--nt-text-3)] cursor-pointer shrink-0"
+                  title="关闭"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sid = sessionIdRef.current;
+                    if (sid) void api.zmodemCancel(sid).catch(() => {});
+                  }}
+                  className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 cursor-pointer shrink-0"
+                >
+                  取消
+                </button>
+              )}
+            </div>
+            {zmodemState.phase === "transferring" && (
+              <div className="mt-2 space-y-1">
+                <div className="h-1.5 w-full rounded-full bg-[var(--nt-bg-subtle)] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-150 ${
+                      zmodemState.kind === "rz" ? "bg-sky-500" : "bg-emerald-500"
+                    }`}
+                    style={{
+                      width: `${
+                        zmodemState.totalBytes > 0
+                          ? Math.min(100, Math.round((zmodemState.bytesTransferred / zmodemState.totalBytes) * 100))
+                          : 100
+                      }%`,
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-[var(--nt-text-3)]">
+                  <span>
+                    {formatBytes(zmodemState.bytesTransferred)}
+                    {zmodemState.totalBytes > 0 ? ` / ${formatBytes(zmodemState.totalBytes)}` : ""}
+                  </span>
+                  <span>
+                    {zmodemState.speedBytesPerSec > 0 ? `${formatBytes(zmodemState.speedBytesPerSec)}/s` : ""}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         {termMenu && (
           <ContextMenu
             x={termMenu.x}

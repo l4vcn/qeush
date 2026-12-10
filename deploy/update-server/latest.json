@@ -1,18 +1,18 @@
 {
-  "version": "1.0.1",
-  "pubDate": "2026-12-09",
+  "version": "1.0.2",
+  "pubDate": "2026-12-10",
   "mandatory": false,
-  "notes": "### Qeush v1.0.1 体验升级\n- 远端文件/文件夹下载默认弹出系统目录选择器，自由指定保存位置（拖拽到左侧本机面板仍直达该目录）\n- 已合并分屏窗格支持拖动标题栏自由换位（左/右/上/下实时预览）及一键拆分为独立标签页，全程不断线\n- 全局暗色系精修为更柔和耐看的碳灰中性层级，加大终端窗格顶栏留白\n- 彻底清理所有界面旧名残留，支持 qeush:// 深链，AI 运维助手按需懒加载加速启动",
-  "notesEn": "### Qeush v1.0.1 Polish Release\n- Native OS folder picker when downloading remote files/folders via SFTP/FTP\n- Drag-to-relocate merged split panes and 1-click Undock to Standalone Tab without dropping SSH\n- Softer, calmer carbon-slate dark surfaces and taller terminal pane headers\n- Complete Qeush branding cleanup, qeush:// deep links, and lazy-loaded AI Ops Drawer",
+  "notes": "### Qeush v1.0.2 传输与 ZMODEM 升级\n- 原生内置 Rust ZMODEM (`rz` / `sz`) 协议支持：SSH 终端输入 `rz` / `sz` 自动弹出系统文件/目录选择器与悬浮传输进度条，零本地依赖、防路径穿越、支持 Ctrl+C 无残留取消\n- SFTP/FTP 单连接传输并发限流（每连接 3 并发），避免递归大目录打满 sshd/sftp-server\n- 修复服务端活跃增长日志（如 access.log）下载误判失败问题，并将 SFTP 缓冲提升至 128KB、超时延至 60s，加固 Windows 只读目标覆盖重命名\n- 修复自定义下载目录同名冲突校验不准问题，新增冲突弹窗「全部覆盖 / 全部跳过」以及传输面板失败/取消任务一键重试",
+  "notesEn": "### Qeush v1.0.2 Transfer & ZMODEM Release\n- Native Rust ZMODEM (`rz` / `sz`) support directly in SSH streams with OS file/folder picker, floating progress bar, safe filename sanitization, and clean Ctrl+C cancel recovery\n- Per-connection transfer concurrency cap (3 concurrent transfers) to avoid overwhelming sshd/sftp-server on recursive folder transfers\n- Fixed live-growing server log downloads, upgraded SFTP buffer to 128 KB with 60s timeout, and hardened Windows atomic rename on read-only files\n- Fixed custom download folder collision checks, added Overwrite All / Skip All batch options, and added 1-click Retry for failed/cancelled transfers",
   "homepage": "https://update.qeuno.com/",
   "platforms": {
     "macos-aarch64": {
-      "url": "https://update.qeuno.com/releases/Qeush_1.0.1_aarch64.dmg",
-      "sha256": "ec0b65ccbbb60e01257331354e01adf88c0b010aeea669ed273cb98ebbf3e315"
+      "url": "https://update.qeuno.com/releases/Qeush_1.0.2_aarch64.dmg",
+      "sha256": "168e615e7a1b24d6b295e310c14fa7da0490f90747b4dbe58fe64938c27066aa"
     },
     "windows-x86_64": {
-      "url": "https://update.qeuno.com/releases/Qeush_1.0.1_x64-setup.exe",
-      "sha256": "1a52987ddb657f91301794da3953b7f22f17476dd877063f951fb13517c54531"
+      "url": "https://update.qeuno.com/releases/Qeush_1.0.2_x64-setup.exe",
+      "sha256": "5bec1e6528c667a30918e2eaa6f3b5b7e9ccfcbd5bcfdceb4faa847246a869f1"
     }
   }
 }

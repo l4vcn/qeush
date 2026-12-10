@@ -171,6 +171,42 @@ impl SessionManager {
         }
         Ok(())
     }
+
+    pub async fn zmodem_send_files(&self, session_id: &str, paths: Vec<String>) -> Result<()> {
+        let tx = self
+            .sessions
+            .get(session_id)
+            .map(|s| s.handle.control_tx.clone())
+            .context("Session not found")?;
+        tx.send(SessionControl::ZmodemSend(paths))
+            .await
+            .context("Failed to start ZMODEM upload")?;
+        Ok(())
+    }
+
+    pub async fn zmodem_receive_dir(&self, session_id: &str, save_dir: String) -> Result<()> {
+        let tx = self
+            .sessions
+            .get(session_id)
+            .map(|s| s.handle.control_tx.clone())
+            .context("Session not found")?;
+        tx.send(SessionControl::ZmodemReceive(save_dir))
+            .await
+            .context("Failed to start ZMODEM download")?;
+        Ok(())
+    }
+
+    pub async fn zmodem_cancel(&self, session_id: &str) -> Result<()> {
+        let tx = self
+            .sessions
+            .get(session_id)
+            .map(|s| s.handle.control_tx.clone())
+            .context("Session not found")?;
+        tx.send(SessionControl::ZmodemCancel)
+            .await
+            .context("Failed to cancel ZMODEM transfer")?;
+        Ok(())
+    }
 }
 
 #[cfg(all(test, unix))]
